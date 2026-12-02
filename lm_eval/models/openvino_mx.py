@@ -105,6 +105,7 @@ class OpenVINOMX(LM):
         self.text_pipe = None
         self.ov = None
         self.GenerationConfig = None
+        self.ov_config = self._parse_ov_config(kwargs.get("ov_config"))
 
         if not self.use_llamacpp:
             if not find_spec("openvino"):
@@ -145,8 +146,6 @@ class OpenVINOMX(LM):
             if not self.chat_template.strip():
                 raise ValueError(f"chat template is empty: {template_path}")
 
-        self.ov_config = self._parse_ov_config(kwargs.get("ov_config"))
-
         # Parse apply_chat_template: default True unless specified False in kwargs or ov_config
         self.apply_chat_template = kwargs.get("apply_chat_template")
         if self.apply_chat_template is None and "apply_chat_template" in self.ov_config:
@@ -180,8 +179,16 @@ class OpenVINOMX(LM):
             if self.rng_seed is not None:
                 llama_kwargs["seed"] = self.rng_seed
             self.llama = Llama(self.pretrained, **llama_kwargs)
-        else:
-            self.text_pipe = LLMPipeline(self.pretrained, self._device)
+        elif self.text_pipe is None:
+            pretrained_path = Path(self.pretrained)
+            if pretrained_path.suffix.lower() == ".gguf" and "GGUF_READER" in self.ov_config:
+                self.text_pipe = LLMPipeline(
+                    self.pretrained,
+                    self._device,
+                    GGUF_READER=str(self.ov_config["GGUF_READER"]),
+                )
+            else:
+                self.text_pipe = LLMPipeline(self.pretrained, self._device)
         self.min_image_side = int(
             kwargs.get("min_image_side", self._infer_min_image_side(self.pretrained))
         )
